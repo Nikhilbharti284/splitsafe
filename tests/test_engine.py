@@ -66,3 +66,30 @@ def test_invalid_inputs_raise():
         compute_token2022_gross_up_atomic(-1, 100)
     with pytest.raises(ValueError):
         build_solana_pay_uri("short", "1", "mint", True)
+
+
+def test_token2022_100pct_capped_fee_no_div_zero():
+    res = compute_token2022_gross_up_atomic(10000, 10000, max_fee_atomic=5)
+    assert res["gross_atomic"] == 10005
+    assert res["fee_atomic"] == 5
+    assert res["net_received_atomic"] == 10000
+
+
+def test_scaled_ui_amount_blocks_payable_qr():
+    res = evaluate_payment_request("SPYx", "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W", False, 8, 120.0, "USD", 1.0, 3, 736.0, 2500000.0, 0.5, 25.0, 60.0, -4.0, is_token_2022=True, has_scaled_ui_amount=True)
+    assert res["verdict"] == "UNSUPPORTED_EXTENSION"
+    assert res["solana_pay_uri"] is None
+
+
+def test_exact_cent_split_reconciliation_10_div_3():
+    res = evaluate_payment_request("USDC", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", False, 6, 10.0, "USD", 1.0, 3, 1.0, 50000000.0, 0.0, 5.0, 15.0, 0.1)
+    sh = res["split_shares"]
+    assert sh["base_share"] == "3.33"
+    assert sh["remainder_share"] == "3.34"
+    assert sh["remainder_payers"] == 1
+    assert sh["reconciled_total"] == "10.00"
+
+
+def test_blank_or_invalid_recipient_produces_no_uri():
+    res = evaluate_payment_request("USDC", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", False, 6, 120.0, "USD", 1.0, 3, 1.0, 50000000.0, 0.0, 5.0, 15.0, 0.1, recipient="bad")
+    assert res["solana_pay_uri"] is None

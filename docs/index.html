@@ -31,7 +31,7 @@
   .badge { display:inline-block; padding:4px 9px; border-radius:999px; font-size:0.71rem; font-weight:600; line-height:1.25; }
   .READY_TO_REQUEST { background:var(--green-bg); color:var(--green-ink); }
   .CAUTION_REVIEW { background:var(--amber-bg); color:var(--amber-ink); }
-  .HIGH_RISK_REVIEW, .INSUFFICIENT_DATA { background:var(--red-bg); color:var(--red-ink); }
+  .HIGH_RISK_REVIEW, .INSUFFICIENT_DATA, .UNSUPPORTED_EXTENSION { background:var(--red-bg); color:var(--red-ink); }
   .rpill { display:inline-block; background:#f1f3f4; color:#3c4043; border:1px solid var(--border); border-radius:6px; padding:2px 6px; font-family:"Roboto Mono",monospace; font-size:0.7rem; margin:2px 4px 2px 0; }
   .inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:11px; margin:12px 0; padding:14px; background:var(--bg); border-radius:10px; border:1px solid var(--soft); }
   .inputs label { display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:var(--muted); font-weight:600; }
@@ -73,14 +73,16 @@
 </main>
 <script>
 let SNAP = null, TAB = "split";
-let FORM = { bill: 120, currency: "USD", splits: 3, symbol: "USDC", recipient: "85dYVCWv7WnVfHevFw7WCyRsWKK6YFs75cE2GWtVprVG", label: "SplitSafe Dinner" };
+let FORM = { bill: 120, currency: "USD", splits: 3, symbol: "USDC", recipient: "", label: "SplitSafe Dinner" };
+const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 let SIM = { bill: 120, splits: 3, price: 1.0, decimals: 6, reserve: 500000, feeBps: 100, maxFeeAtomic: 300000, top1: 12, chg24: 1.5, h7d: 1.2, isT22: true };
 
 const LABELS = {
   READY_TO_REQUEST: "READY TO REQUEST",
   CAUTION_REVIEW: "CAUTION REVIEW",
   HIGH_RISK_REVIEW: "HIGH RISK REVIEW",
-  INSUFFICIENT_DATA: "INSUFFICIENT DATA"
+  INSUFFICIENT_DATA: "INSUFFICIENT DATA",
+  UNSUPPORTED_EXTENSION: "UNSUPPORTED EXTENSION"
 };
 const CURR_SYM = { USD: "$", INR: "₹", EUR: "€", GBP: "£" };
 
@@ -94,7 +96,10 @@ function r2(x) { return Math.round((x + Number.EPSILON) * 100) / 100; }
 
 function grossUpAtomic(netAtomic, feeBps, maxFeeAtomic) {
   if (netAtomic <= 0 || feeBps <= 0) return { gross: netAtomic, fee: 0, netRecv: netAtomic };
-  const n = BigInt(netAtomic), bps = BigInt(feeBps), denom = 10000n - bps;
+  const n = BigInt(netAtomic), bps = BigInt(Math.min(10000, Math.max(0, feeBps)));
+  const hasCap0 = maxFeeAtomic !== null && maxFeeAtomic !== undefined && maxFeeAtomic >= 0;
+  if (bps === 10000n) { if (!hasCap0) return { gross: null, fee: null, netRecv: null }; const cap0 = BigInt(maxFeeAtomic); return { gross: Number(n + cap0), fee: Number(cap0), netRecv: Number(n) }; }
+  const denom = 10000n - bps;
   const gUncapped = (n * 10000n + denom - 1n) / denom;
   const hasCap = maxFeeAtomic !== null && maxFeeAtomic !== undefined && maxFeeAtomic >= 0;
   const cap = hasCap ? BigInt(maxFeeAtomic) : null;
@@ -124,10 +129,14 @@ function evalPaymentJS(tok, f) {
   const splits = Math.min(50, Math.max(1, Math.floor(Number(f.splits) || 1)));
   const cur = (f.currency || "USD").toUpperCase();
   const fx = (SNAP && SNAP.fx_usd_per_local && SNAP.fx_usd_per_local[cur]) ? SNAP.fx_usd_per_local[cur] : 1.0;
-  const perLocal = r2(bill / splits);
+  const totalCents = Math.round(bill * 100);
+  const baseCents = Math.floor(totalCents / splits), remPayers = totalCents % splits;
+  const perLocal = baseCents / 100;
+  const remShare = (baseCents + (remPayers > 0 ? 1 : 0)) / 100;
   const perUsd = r2(perLocal * fx);
 
-  if (!tok.price_usd || tok.price_usd <= 0 || tok.reserve_usd === null || tok.reserve_usd === undefined) {
+  if (tok.rpc && tok.rpc.has_scaled_ui_amount) { return { perLocal, remShare, remPayers, perUsd, cur, payerUi: null, feeUi: null, recvUi: null, uri: null, verdict: "UNSUPPORTED_EXTENSION", reasons: ["TOKEN2022_SCALED_UI_AMOUNT_NOT_PAYABLE_VIA_QR"], isT22: true, feeBps: 0 }; }
+  if (!tok.price_usd || tok.price_usd <= 0 || tok.reserve_usd === null || tok.reserve_usd === undefined || !fx) {
     return { perLocal, perUsd, cur, payerUi: null, feeUi: null, recvUi: null, uri: null, verdict: "INSUFFICIENT_DATA", reasons: ["MISSING_LIVE_PRICE_OR_RESERVE_DATA"] };
   }
 
@@ -137,16 +146,20 @@ function evalPaymentJS(tok, f) {
   const feeBps = tok.rpc ? tok.rpc.transfer_fee_bps : (tok.transfer_fee_bps || 0);
   const maxCap = tok.rpc ? tok.rpc.max_fee_atomic : tok.max_fee_atomic;
   const g = grossUpAtomic(netAtomic, feeBps, maxCap);
+  if (g.gross === null) { return { perLocal, remShare, remPayers, perUsd, cur, payerUi: null, feeUi: null, recvUi: null, uri: null, verdict: "HIGH_RISK_REVIEW", reasons: ["UNCAPPED_100PCT_TRANSFER_FEE_BLOCKED"], isT22: true, feeBps }; }
   const payerUi = atomicToUi(g.gross, dec);
   const feeUi = atomicToUi(g.fee, dec);
   const recvUi = atomicToUi(g.netRecv, dec);
 
-  const rec = (f.recipient || "85dYVCWv7WnVfHevFw7WCyRsWKK6YFs75cE2GWtVprVG").trim();
-  const params = new URLSearchParams({ amount: payerUi });
-  if (!tok.is_native_sol) params.set("spl-token", tok.mint);
-  if (f.label) params.set("label", f.label);
-  params.set("message", `SplitSafe ${perLocal.toFixed(2)} ${cur} (${tok.symbol})`);
-  const uri = `solana:${rec}?${params.toString()}`;
+  const rec = (f.recipient || "").trim();
+  let uri = null;
+  if (BASE58_RE.test(rec)) {
+    const params = new URLSearchParams({ amount: payerUi });
+    if (!tok.is_native_sol) params.set("spl-token", tok.mint);
+    if (f.label) params.set("label", f.label);
+    params.set("message", `SplitSafe ${perLocal.toFixed(2)} ${cur} (${tok.symbol})`);
+    uri = `solana:${rec}?${params.toString()}`;
+  }
 
   const high = [], caut = [];
   const paused = tok.rpc ? tok.rpc.onchain_paused : false;
@@ -164,7 +177,7 @@ function evalPaymentJS(tok, f) {
 
   const verdict = high.length ? "HIGH_RISK_REVIEW" : (caut.length ? "CAUTION_REVIEW" : "READY_TO_REQUEST");
   const reasons = high.length ? high.concat(caut) : (caut.length ? caut : ["ALL_DATA_DRIVEN_CHECKS_PASSED"]);
-  return { perLocal, perUsd, cur, payerUi, feeUi, recvUi, uri, verdict, reasons, isT22, feeBps };
+  return { perLocal, remShare, remPayers, perUsd, cur, payerUi, feeUi, recvUi, uri, verdict, reasons, isT22, feeBps };
 }
 
 function setTab(t) {
@@ -195,6 +208,7 @@ function render() {
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
             <input id="recIn" type="text" value="${FORM.recipient}" oninput="FORM.recipient=this.value;renderSplitOut()" placeholder="Recipient Solana Base58 wallet…" style="flex:1;min-width:220px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:0.84rem;" />
             <button onclick="connectWallet()">Connect Solflare / Phantom</button>
+            <button onclick="loadDemoAddr()">Load Sample Address</button>
           </div>
           <div id="splitOut"></div>
         </div>
@@ -203,10 +217,10 @@ function render() {
           <div id="qrCanvas"></div>
           <div class="uri-box" id="uriBox"></div>
           <div class="bar" style="justify-content:center;margin-bottom:4px;">
-            <button class="primary" onclick="copyText('uri')">Copy Solana Pay URI</button>
-            <button onclick="copyText('msg')">Copy Split Message</button>
+            <button id="btnCopyUri" class="primary" onclick="copyText('uri')">Copy Solana Pay URI</button>
+            <button id="btnCopyMsg" onclick="copyText('msg')">Copy Split Message</button>
           </div>
-          <div class="sub" id="copyStatus">Works with Phantom, Solflare &amp; Solana Pay mobile wallets.</div>
+          <div class="sub" id="copyStatus">Enter a valid Solana Base58 recipient above to enable QR &amp; copy.</div>
         </div>
       </div>`;
     }
@@ -227,7 +241,7 @@ function render() {
         <td><span class="badge ${r.verdict}">${LABELS[r.verdict]}</span><div style="margin-top:4px;">${r.reasons.map(c => `<span class="rpill">${c}</span>`).join("")}</div></td>
       </tr>`;
     }).join("");
-    box.innerHTML = `<div class="k">COINGECKO ANALYST+ LIVE DIRECTORY ($40/PERSON BASELINE · EPOCH ${SNAP.solana_epoch})</div><h2 style="margin:4px 0 8px;font-size:1.05rem;">Data-Driven Payment Readiness Across Live Solana Tokens</h2><div class="table-wrap"><table><thead><tr><th>Token &amp; Solscan</th><th>Price &amp; 24h Move</th><th>Reported Reserves</th><th>Holder Share</th><th>7d Holder Trend</th><th>Consumer Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    box.innerHTML = `<div class="k">TIMESTAMPED COINGECKO ANALYST+ SNAPSHOT DIRECTORY ($40/PERSON BASELINE · EPOCH ${SNAP.solana_epoch})</div><h2 style="margin:4px 0 8px;font-size:1.05rem;">Data-Driven Payment Readiness Across Live Solana Tokens</h2><div class="table-wrap"><table><thead><tr><th>Token &amp; Solscan</th><th>Price &amp; 24h Move</th><th>Reported Reserves</th><th>Holder Share</th><th>7d Holder Trend</th><th>Consumer Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     return;
   }
 
@@ -255,20 +269,23 @@ function renderSplitOut() {
   const r = evalPaymentJS(tok, FORM);
   document.getElementById("splitOut").innerHTML = `
     <div class="grid">
-      <div class="card"><div class="k">Per-Person Share</div><div class="v">${fmtMoney(r.perLocal, r.cur)}</div><div class="sub">≈ ${fmtMoney(r.perUsd, "USD")} (CoinGecko ref)</div></div>
+      <div class="card"><div class="k">Per-Person Share</div><div class="v">${fmtMoney(r.perLocal, r.cur)}</div><div class="sub">≈ ${fmtMoney(r.perUsd, "USD")}${r.remPayers ? ` (+${r.remPayers} payer pays ${fmtMoney(r.remShare, r.cur)})` : " (exact split)"}</div></div>
       <div class="card"><div class="k">Payer Sends</div><div class="v">${r.payerUi || "n/a"} ${tok.symbol}</div><div class="sub">Est. Fee: ${r.feeUi || "0"} · Net: ${r.recvUi || "n/a"}</div></div>
       <div class="card"><div class="k">Payment Verdict</div><div class="v"><span class="badge ${r.verdict}">${LABELS[r.verdict]}</span></div><div class="sub">Top-1: ${tok.top1_holder_pct ?? "n/a"}% · 7d: ${tok.holders_7d_change_pct ?? "n/a"}%</div></div>
     </div>
     <div>${r.reasons.map(c => `<span class="rpill">${c}</span>`).join("")}</div>
     ${r.isT22 ? `<div class="note"><strong>Token-2022 Note:</strong> ${tok.symbol} uses Token-2022. Both payer and receiver wallets must support Token-2022 transfers for Solana Pay URIs.</div>` : ""}`;
 
-  document.getElementById("uriBox").textContent = r.uri || "Unavailable (Insufficient data)";
+  const hasUri = Boolean(r.uri);
+  document.getElementById("uriBox").textContent = r.uri || (r.verdict === "UNSUPPORTED_EXTENSION" ? "QR blocked: Token-2022 scaledUiAmountConfig is not payable via static QR." : "Enter a valid Solana Base58 wallet address to generate a Solana Pay QR.");
+  document.getElementById("btnCopyUri").disabled = !hasUri;
+  document.getElementById("btnCopyMsg").disabled = !hasUri;
   const qEl = document.getElementById("qrCanvas");
   qEl.innerHTML = "";
   if (r.uri && typeof QRCode !== "undefined") {
     new QRCode(qEl, { text: r.uri, width: 176, height: 176, colorDark: "#202124", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
   } else {
-    qEl.innerHTML = `<div class="sub" style="padding:18px;">QR ready when online</div>`;
+    qEl.innerHTML = `<div class="sub" style="padding:18px;">${r.verdict === "UNSUPPORTED_EXTENSION" ? "Payable QR disabled for scaled-UI mint" : "Awaiting valid Base58 recipient"}</div>`;
   }
 }
 
@@ -302,6 +319,7 @@ async function connectWallet() {
   } catch (e) {}
 }
 
+function loadDemoAddr() { FORM.recipient = "85dYVCWv7WnVfHevFw7WCyRsWKK6YFs75cE2GWtVprVG"; document.getElementById("recIn").value = FORM.recipient; renderSplitOut(); }
 function copyText(kind) {
   const tok = SNAP.tokens.find(x => x.symbol === FORM.symbol) || SNAP.tokens[0];
   const r = evalPaymentJS(tok, FORM);
@@ -320,7 +338,8 @@ function exportReceipt() {
 
 fetch("./snapshot.json").then(r => r.json()).then(d => {
   SNAP = d;
-  document.getElementById("topBadge").textContent = `Solana Slot ${d.rpc_slot} · Epoch ${d.solana_epoch}`;
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(d.captured_at_iso)) / 60000));
+  document.getElementById("topBadge").textContent = `Snapshot (${mins}m ago) · Slot ${d.rpc_slot} · Epoch ${d.solana_epoch}`;
   render();
 });
 </script>

@@ -35,7 +35,7 @@ def inspect_mint_rpc(client: httpx.Client, mint: str, current_epoch: int) -> Dic
     exts = info.get("extensions") or []
 
     fee_bps, max_fee_atomic = 0, None
-    paused, def_frozen = False, False
+    paused, def_frozen, scaled_ui = False, False, False
     for ext in exts:
         name = ext.get("extension")
         st = ext.get("state") or {}
@@ -46,6 +46,8 @@ def inspect_mint_rpc(client: httpx.Client, mint: str, current_epoch: int) -> Dic
             fee_bps = int(active.get("transferFeeBasisPoints") or 0)
             if active.get("maximumFee") is not None:
                 max_fee_atomic = int(active["maximumFee"])
+        elif name == "scaledUiAmountConfig":
+            scaled_ui = True
         elif name == "pausableConfig":
             paused = bool(st.get("paused"))
         elif name == "defaultAccountState" and str(st.get("accountState", "")).lower() == "frozen":
@@ -55,7 +57,8 @@ def inspect_mint_rpc(client: httpx.Client, mint: str, current_epoch: int) -> Dic
         "context_slot": ctx_slot,
         "owner": owner,
         "is_token_2022": owner == TOKEN_2022_PROG,
-        "decimals": int(info.get("decimals") if info.get("decimals") is not None else 6),
+        "decimals": int(info["decimals"]) if info.get("decimals") is not None else None,
+        "has_scaled_ui_amount": scaled_ui,
         "freeze_authority": bool(info.get("freezeAuthority")),
         "transfer_fee_bps": fee_bps,
         "max_fee_atomic": max_fee_atomic,
@@ -78,9 +81,9 @@ def collect_snapshot() -> Dict[str, Any]:
         usdc_fx = sp.get("usd-coin") or {}
         fx_usd_per_local = {
             "USD": 1.0,
-            "INR": round(float(usdc_fx.get("usd", 1.0)) / float(usdc_fx.get("inr", 90.0)), 6),
-            "EUR": round(float(usdc_fx.get("usd", 1.0)) / float(usdc_fx.get("eur", 0.92)), 6),
-            "GBP": round(float(usdc_fx.get("usd", 1.0)) / float(usdc_fx.get("gbp", 0.78)), 6),
+            "INR": round(float(usdc_fx["usd"]) / float(usdc_fx["inr"]), 6) if (usdc_fx.get("usd") and usdc_fx.get("inr")) else None,
+            "EUR": round(float(usdc_fx["usd"]) / float(usdc_fx["eur"]), 6) if (usdc_fx.get("usd") and usdc_fx.get("eur")) else None,
+            "GBP": round(float(usdc_fx["usd"]) / float(usdc_fx["gbp"]), 6) if (usdc_fx.get("usd") and usdc_fx.get("gbp")) else None,
         }
 
         # Discover 1 real thin long-tail Solana token via Megafilter for live HIGH_RISK_REVIEW demo
@@ -177,6 +180,7 @@ def collect_snapshot() -> Dict[str, Any]:
                 holders_7d_change_pct=h7d_pct,
                 is_token_2022=rpc_info["is_token_2022"],
                 transfer_fee_bps=rpc_info["transfer_fee_bps"],
+                has_scaled_ui_amount=rpc_info["has_scaled_ui_amount"],
                 max_fee_atomic=rpc_info["max_fee_atomic"],
                 onchain_paused=rpc_info["onchain_paused"],
                 default_account_frozen=rpc_info["default_account_frozen"],
@@ -198,7 +202,7 @@ def collect_snapshot() -> Dict[str, Any]:
 
     snap = {
         "project": "SplitSafe",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "captured_at_iso": now_iso,
         "solana_epoch": current_epoch,
         "rpc_slot": rpc_slot,
