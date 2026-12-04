@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SplitSafe — Solana Pay Bill-Split &amp; Token-2022 Payment Guard</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<style>
+  :root { --bg:#f8f9fa; --surface:#ffffff; --border:#dadce0; --soft:#e8eaed; --text:#202124; --muted:#5f6368; --blue:#1a73e8; --blue-bg:#e8f0fe; --blue-ink:#1967d2; --red-bg:#fce8e6; --red-ink:#c5221f; --green-bg:#e6f4ea; --green-ink:#137333; --amber-bg:#fef7e0; --amber-ink:#b06000; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Google Sans",Roboto,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  header { background:var(--surface); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:10; }
+  .head { max-width:1160px; margin:0 auto; padding:14px 20px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--blue); box-shadow:0 0 0 4px var(--blue-bg); }
+  h1 { margin:0; font-size:1.22rem; font-weight:600; }
+  .sub { color:var(--muted); font-size:0.8rem; }
+  .chip { display:inline-flex; align-items:center; padding:5px 12px; border-radius:999px; font-size:0.74rem; font-weight:600; background:var(--blue-bg); color:var(--blue-ink); }
+  .wrap { max-width:1160px; margin:0 auto; padding:22px 20px 56px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  button { background:var(--surface); color:var(--text); border:1px solid var(--border); padding:8px 14px; border-radius:999px; font-size:0.82rem; font-weight:500; cursor:pointer; }
+  button:hover { background:#f1f3f4; }
+  button.active, button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .panel { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin-bottom:18px; }
+  .split-layout { display:grid; grid-template-columns:1.4fr 1fr; gap:18px; align-items:start; }
+  @media (max-width:860px) { .split-layout { grid-template-columns:1fr; } }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin:12px 0; }
+  .card { background:var(--bg); border:1px solid var(--soft); border-radius:10px; padding:13px 15px; }
+  .k { font-size:0.71rem; color:var(--muted); text-transform:uppercase; font-weight:600; letter-spacing:0.02em; }
+  .v { font-size:1.08rem; font-weight:600; margin-top:4px; }
+  .badge { display:inline-block; padding:4px 9px; border-radius:999px; font-size:0.71rem; font-weight:600; line-height:1.25; }
+  .READY_TO_REQUEST { background:var(--green-bg); color:var(--green-ink); }
+  .CAUTION_REVIEW { background:var(--amber-bg); color:var(--amber-ink); }
+  .HIGH_RISK_REVIEW, .INSUFFICIENT_DATA { background:var(--red-bg); color:var(--red-ink); }
+  .rpill { display:inline-block; background:#f1f3f4; color:#3c4043; border:1px solid var(--border); border-radius:6px; padding:2px 6px; font-family:"Roboto Mono",monospace; font-size:0.7rem; margin:2px 4px 2px 0; }
+  .inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:11px; margin:12px 0; padding:14px; background:var(--bg); border-radius:10px; border:1px solid var(--soft); }
+  .inputs label { display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:var(--muted); font-weight:600; }
+  .inputs input, .inputs select { padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:0.88rem; background:#fff; color:var(--text); }
+  .qr-box { background:var(--bg); border:1px solid var(--soft); border-radius:12px; padding:18px; text-align:center; }
+  #qrCanvas { display:inline-block; padding:10px; background:#fff; border:1px solid var(--border); border-radius:10px; margin:10px auto; }
+  .uri-box { background:#fff; border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-family:"Roboto Mono",monospace; font-size:0.72rem; word-break:break-all; text-align:left; margin:8px 0; }
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; }
+  th, td { text-align:left; padding:10px; border-bottom:1px solid var(--soft); font-size:0.82rem; vertical-align:top; }
+  th { font-size:0.7rem; color:var(--muted); text-transform:uppercase; background:var(--bg); }
+  .mono { font-family:"Roboto Mono",ui-monospace,monospace; font-size:0.75rem; color:#3c4043; }
+  .nowrap { white-space:nowrap; }
+  .note { background:var(--amber-bg); color:var(--amber-ink); border-radius:8px; padding:9px 12px; font-size:0.79rem; margin-top:10px; text-align:left; }
+  footer { margin-top:24px; padding-top:14px; border-top:1px solid var(--border); display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; font-size:0.78rem; color:var(--muted); }
+  a { color:var(--blue); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+</style>
+</head>
+<body>
+<header>
+  <div class="head">
+    <div class="brand"><span class="dot"></span><h1>SplitSafe</h1><span class="sub">Solana Pay Bill-Split, Token-2022 Fee Gross-Up &amp; Payment-Readiness Check</span></div>
+    <span class="chip" id="topBadge">Loading live Solana &amp; CoinGecko data…</span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="bar">
+    <button id="tabSplit" class="active" onclick="setTab('split')">Split Bill &amp; Solana Pay QR</button>
+    <button id="tabDir" onclick="setTab('dir')">Live Token Safety Directory</button>
+    <button id="tabSim" onclick="setTab('sim')">Token-2022 Fee &amp; Risk Simulator</button>
+    <button class="primary" onclick="exportReceipt()">Export Payment Receipt JSON</button>
+  </div>
+  <section class="panel" id="mainBox"></section>
+  <footer>
+    <div><strong>Data Attribution:</strong> Market &amp; Holder Data Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> (Analyst Plan: Simple Price, Tokens Multi, Top Holders, 7d Holders Chart) + Solana Mainnet RPC.</div>
+    <div>CoinGecko × Superteam Consumer Apps Track · <a href="https://github.com/Nikhilbharti284/splitsafe" target="_blank" rel="noopener">GitHub Repo</a></div>
+  </footer>
+</main>
+<script>
+let SNAP = null, TAB = "split";
+let FORM = { bill: 120, currency: "USD", splits: 3, symbol: "USDC", recipient: "85dYVCWv7WnVfHevFw7WCyRsWKK6YFs75cE2GWtVprVG", label: "SplitSafe Dinner" };
+let SIM = { bill: 120, splits: 3, price: 1.0, decimals: 6, reserve: 500000, feeBps: 100, maxFeeAtomic: 300000, top1: 12, chg24: 1.5, h7d: 1.2, isT22: true };
+
+const LABELS = {
+  READY_TO_REQUEST: "READY TO REQUEST",
+  CAUTION_REVIEW: "CAUTION REVIEW",
+  HIGH_RISK_REVIEW: "HIGH RISK REVIEW",
+  INSUFFICIENT_DATA: "INSUFFICIENT DATA"
+};
+const CURR_SYM = { USD: "$", INR: "₹", EUR: "€", GBP: "£" };
+
+function fmtMoney(v, cur="USD") {
+  const n = Number(v);
+  const abs = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (n < 0 ? "-" : "") + (CURR_SYM[cur] || "$") + abs;
+}
+
+function r2(x) { return Math.round((x + Number.EPSILON) * 100) / 100; }
+
+function grossUpAtomic(netAtomic, feeBps, maxFeeAtomic) {
+  if (netAtomic <= 0 || feeBps <= 0) return { gross: netAtomic, fee: 0, netRecv: netAtomic };
+  const n = BigInt(netAtomic), bps = BigInt(feeBps), denom = 10000n - bps;
+  const gUncapped = (n * 10000n + denom - 1n) / denom;
+  const hasCap = maxFeeAtomic !== null && maxFeeAtomic !== undefined && maxFeeAtomic >= 0;
+  const cap = hasCap ? BigInt(maxFeeAtomic) : null;
+  let gross = hasCap && (n + cap < gUncapped) ? (n + cap) : gUncapped;
+  let rawFee = (gross * bps + 9999n) / 10000n;
+  let fee = hasCap && rawFee > cap ? cap : rawFee;
+  let netRecv = gross - fee;
+  if (netRecv < n) {
+    gross += (n - netRecv);
+    rawFee = (gross * bps + 9999n) / 10000n;
+    fee = hasCap && rawFee > cap ? cap : rawFee;
+    netRecv = gross - fee;
+  }
+  return { gross: Number(gross), fee: Number(fee), netRecv: Number(netRecv) };
+}
+
+function atomicToUi(atomic, decimals) {
+  const s = String(BigInt(atomic)).padStart(decimals + 1, "0");
+  if (decimals === 0) return s;
+  const intPart = s.slice(0, -decimals);
+  const fracPart = s.slice(-decimals).replace(/0+$/, "");
+  return fracPart ? `${intPart}.${fracPart}` : intPart;
+}
+
+function evalPaymentJS(tok, f) {
+  const bill = Math.max(0.01, Number(f.bill) || 120);
+  const splits = Math.min(50, Math.max(1, Math.floor(Number(f.splits) || 1)));
+  const cur = (f.currency || "USD").toUpperCase();
+  const fx = (SNAP && SNAP.fx_usd_per_local && SNAP.fx_usd_per_local[cur]) ? SNAP.fx_usd_per_local[cur] : 1.0;
+  const perLocal = r2(bill / splits);
+  const perUsd = r2(perLocal * fx);
+
+  if (!tok.price_usd || tok.price_usd <= 0 || tok.reserve_usd === null || tok.reserve_usd === undefined) {
+    return { perLocal, perUsd, cur, payerUi: null, feeUi: null, recvUi: null, uri: null, verdict: "INSUFFICIENT_DATA", reasons: ["MISSING_LIVE_PRICE_OR_RESERVE_DATA"] };
+  }
+
+  const dec = tok.rpc ? tok.rpc.decimals : (tok.decimals || 6);
+  const scale = Math.pow(10, dec);
+  const netAtomic = Math.ceil((perUsd / tok.price_usd) * scale);
+  const feeBps = tok.rpc ? tok.rpc.transfer_fee_bps : (tok.transfer_fee_bps || 0);
+  const maxCap = tok.rpc ? tok.rpc.max_fee_atomic : tok.max_fee_atomic;
+  const g = grossUpAtomic(netAtomic, feeBps, maxCap);
+  const payerUi = atomicToUi(g.gross, dec);
+  const feeUi = atomicToUi(g.fee, dec);
+  const recvUi = atomicToUi(g.netRecv, dec);
+
+  const rec = (f.recipient || "85dYVCWv7WnVfHevFw7WCyRsWKK6YFs75cE2GWtVprVG").trim();
+  const params = new URLSearchParams({ amount: payerUi });
+  if (!tok.is_native_sol) params.set("spl-token", tok.mint);
+  if (f.label) params.set("label", f.label);
+  params.set("message", `SplitSafe ${perLocal.toFixed(2)} ${cur} (${tok.symbol})`);
+  const uri = `solana:${rec}?${params.toString()}`;
+
+  const high = [], caut = [];
+  const paused = tok.rpc ? tok.rpc.onchain_paused : false;
+  const frozen = tok.rpc ? tok.rpc.default_account_frozen : false;
+  const isT22 = tok.rpc ? tok.rpc.is_token_2022 : Boolean(tok.is_token_2022);
+  if (paused) high.push("TOKEN2022_PAUSED_ONCHAIN");
+  if (frozen) high.push("TOKEN2022_DEFAULT_ACCOUNT_FROZEN");
+  if (tok.reserve_usd < 10000) high.push("REPORTED_RESERVES_UNDER_10K");
+  else if (perUsd > tok.reserve_usd * 0.05) high.push("PAYMENT_EXCEEDS_5PCT_OF_REPORTED_RESERVES");
+  if (feeBps > 0) caut.push(`TOKEN2022_TRANSFER_FEE_${feeBps}BPS_GROSSED_UP`);
+  if (isT22) caut.push("TOKEN2022_WALLET_COMPATIBILITY_REQUIRED");
+  if (tok.top1_holder_pct !== null && tok.top1_holder_pct >= 30) caut.push(`TOP1_HOLDER_SHARE_${Number(tok.top1_holder_pct).toFixed(2)}PCT`);
+  if (tok.price_change_24h_pct !== null && Math.abs(tok.price_change_24h_pct) >= 15) caut.push(`LARGE_24H_PRICE_MOVE_${Number(tok.price_change_24h_pct).toFixed(2)}PCT`);
+  if (tok.holders_7d_change_pct !== null && tok.holders_7d_change_pct <= -5) caut.push(`HOLDER_COUNT_DROP_7D_${Number(tok.holders_7d_change_pct).toFixed(2)}PCT`);
+
+  const verdict = high.length ? "HIGH_RISK_REVIEW" : (caut.length ? "CAUTION_REVIEW" : "READY_TO_REQUEST");
+  const reasons = high.length ? high.concat(caut) : (caut.length ? caut : ["ALL_DATA_DRIVEN_CHECKS_PASSED"]);
+  return { perLocal, perUsd, cur, payerUi, feeUi, recvUi, uri, verdict, reasons, isT22, feeBps };
+}
+
+function setTab(t) {
+  TAB = t;
+  document.getElementById("tabSplit").className = t === "split" ? "active" : "";
+  document.getElementById("tabDir").className = t === "dir" ? "active" : "";
+  document.getElementById("tabSim").className = t === "sim" ? "active" : "";
+  document.getElementById("mainBox").innerHTML = "";
+  render();
+}
+
+function render() {
+  if (!SNAP) return;
+  const box = document.getElementById("mainBox");
+
+  if (TAB === "split") {
+    if (!document.getElementById("splitOut")) {
+      const opts = SNAP.tokens.map(t => `<option value="${t.symbol}" ${FORM.symbol===t.symbol?"selected":""}>${t.symbol} — ${t.name}</option>`).join("");
+      box.innerHTML = `<div class="k">SOLANA PAY v1 TRANSFER REQUEST + COINGECKO ANALYST+ SAFETY PREVIEW</div><h2 style="margin:4px 0 10px;font-size:1.05rem;">Split a Bill &amp; Preview Exactly What Payer Sends vs. Receiver Gets</h2>
+      <div class="split-layout">
+        <div>
+          <div class="inputs">
+            <label>Total Bill<input type="number" min="1" step="10" value="${FORM.bill}" oninput="FORM.bill=this.value;renderSplitOut()" /></label>
+            <label>Currency<select onchange="FORM.currency=this.value;renderSplitOut()"><option value="USD" ${FORM.currency==="USD"?"selected":""}>USD ($)</option><option value="INR" ${FORM.currency==="INR"?"selected":""}>INR (₹)</option><option value="EUR" ${FORM.currency==="EUR"?"selected":""}>EUR (€)</option><option value="GBP" ${FORM.currency==="GBP"?"selected":""}>GBP (£)</option></select></label>
+            <label>Split People<input type="number" min="1" max="50" step="1" value="${FORM.splits}" oninput="FORM.splits=this.value;renderSplitOut()" /></label>
+            <label>Receive Token<select onchange="FORM.symbol=this.value;renderSplitOut()">${opts}</select></label>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <input id="recIn" type="text" value="${FORM.recipient}" oninput="FORM.recipient=this.value;renderSplitOut()" placeholder="Recipient Solana Base58 wallet…" style="flex:1;min-width:220px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:0.84rem;" />
+            <button onclick="connectWallet()">Connect Solflare / Phantom</button>
+          </div>
+          <div id="splitOut"></div>
+        </div>
+        <div class="qr-box">
+          <div class="k">SCANNABLE SOLANA PAY v1 QR</div>
+          <div id="qrCanvas"></div>
+          <div class="uri-box" id="uriBox"></div>
+          <div class="bar" style="justify-content:center;margin-bottom:4px;">
+            <button class="primary" onclick="copyText('uri')">Copy Solana Pay URI</button>
+            <button onclick="copyText('msg')">Copy Split Message</button>
+          </div>
+          <div class="sub" id="copyStatus">Works with Phantom, Solflare &amp; Solana Pay mobile wallets.</div>
+        </div>
+      </div>`;
+    }
+    renderSplitOut();
+    return;
+  }
+
+  if (TAB === "dir") {
+    const rows = SNAP.tokens.map(t => {
+      const r = t.default_eval;
+      return `<tr>
+        <td><strong>${t.symbol}</strong><div class="sub">${t.name}</div>
+          <div class="mono nowrap"><a href="https://solscan.io/token/${t.mint}" target="_blank" rel="noopener">Solscan ${t.mint.slice(0,8)}… ↗</a></div></td>
+        <td class="nowrap"><strong>${t.price_usd ? "$" + Number(t.price_usd).toPrecision(4) : "n/a"}</strong><div class="sub">24h: ${t.price_change_24h_pct !== null ? t.price_change_24h_pct + "%" : "n/a"}</div></td>
+        <td class="nowrap">${t.reserve_usd ? fmtMoney(t.reserve_usd) : "n/a"}<div class="sub">${t.rpc.is_token_2022 ? "Token-2022" : "SPL Token"} · ${t.rpc.decimals} dec</div></td>
+        <td class="nowrap">Top-1: <strong>${t.top1_holder_pct ?? "n/a"}%</strong><div class="sub">Top-10: ${t.top10_holder_pct ?? "n/a"}% (incl. LPs)</div></td>
+        <td class="nowrap"><strong>${t.holders_7d_change_pct !== null ? t.holders_7d_change_pct + "%" : "n/a"}</strong><div class="sub">${t.holders_latest ? t.holders_latest.toLocaleString() + " holders" : "n/a"}</div></td>
+        <td><span class="badge ${r.verdict}">${LABELS[r.verdict]}</span><div style="margin-top:4px;">${r.reasons.map(c => `<span class="rpill">${c}</span>`).join("")}</div></td>
+      </tr>`;
+    }).join("");
+    box.innerHTML = `<div class="k">COINGECKO ANALYST+ LIVE DIRECTORY ($40/PERSON BASELINE · EPOCH ${SNAP.solana_epoch})</div><h2 style="margin:4px 0 8px;font-size:1.05rem;">Data-Driven Payment Readiness Across Live Solana Tokens</h2><div class="table-wrap"><table><thead><tr><th>Token &amp; Solscan</th><th>Price &amp; 24h Move</th><th>Reported Reserves</th><th>Holder Share</th><th>7d Holder Trend</th><th>Consumer Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return;
+  }
+
+  if (!document.getElementById("simOut")) {
+    box.innerHTML = `<div class="k">TOKEN-2022 CAPPED FEE GROSS-UP &amp; RISK SIMULATOR (EXACT INTEGER ATOMIC MATH)</div><h2 style="margin:4px 0 8px;font-size:1.05rem;">Simulate Custom Transfer Fees, Max-Fee Caps &amp; Thin Reserves</h2>
+    <div class="bar" style="margin-bottom:10px;">
+      <button onclick="applySim('cap')">Preset: Token-2022 Capped Fee</button>
+      <button onclick="applySim('thin')">Preset: Thin Reserve ($4K)</button>
+      <button onclick="applySim('clean')">Preset: Clean Stablecoin</button>
+    </div>
+    <div class="inputs">
+      <label>Bill ($)<input type="number" value="${SIM.bill}" oninput="SIM.bill=Number(this.value)||1;renderSimOut()" /></label>
+      <label>Splits<input type="number" value="${SIM.splits}" oninput="SIM.splits=Number(this.value)||1;renderSimOut()" /></label>
+      <label>Reported Reserves ($)<input type="number" value="${SIM.reserve}" oninput="SIM.reserve=Number(this.value)||0;renderSimOut()" /></label>
+      <label>Token-2022 Fee (bps)<input type="number" value="${SIM.feeBps}" oninput="SIM.feeBps=Number(this.value)||0;renderSimOut()" /></label>
+      <label>Max Fee Cap (atomic)<input type="number" value="${SIM.maxFeeAtomic}" oninput="SIM.maxFeeAtomic=Number(this.value)||0;renderSimOut()" /></label>
+      <label>Top-1 Holder (%)<input type="number" value="${SIM.top1}" oninput="SIM.top1=Number(this.value)||0;renderSimOut()" /></label>
+    </div><div id="simOut"></div>`;
+  }
+  renderSimOut();
+}
+
+function renderSplitOut() {
+  const tok = SNAP.tokens.find(x => x.symbol === FORM.symbol) || SNAP.tokens[0];
+  const r = evalPaymentJS(tok, FORM);
+  document.getElementById("splitOut").innerHTML = `
+    <div class="grid">
+      <div class="card"><div class="k">Per-Person Share</div><div class="v">${fmtMoney(r.perLocal, r.cur)}</div><div class="sub">≈ ${fmtMoney(r.perUsd, "USD")} (CoinGecko ref)</div></div>
+      <div class="card"><div class="k">Payer Sends</div><div class="v">${r.payerUi || "n/a"} ${tok.symbol}</div><div class="sub">Est. Fee: ${r.feeUi || "0"} · Net: ${r.recvUi || "n/a"}</div></div>
+      <div class="card"><div class="k">Payment Verdict</div><div class="v"><span class="badge ${r.verdict}">${LABELS[r.verdict]}</span></div><div class="sub">Top-1: ${tok.top1_holder_pct ?? "n/a"}% · 7d: ${tok.holders_7d_change_pct ?? "n/a"}%</div></div>
+    </div>
+    <div>${r.reasons.map(c => `<span class="rpill">${c}</span>`).join("")}</div>
+    ${r.isT22 ? `<div class="note"><strong>Token-2022 Note:</strong> ${tok.symbol} uses Token-2022. Both payer and receiver wallets must support Token-2022 transfers for Solana Pay URIs.</div>` : ""}`;
+
+  document.getElementById("uriBox").textContent = r.uri || "Unavailable (Insufficient data)";
+  const qEl = document.getElementById("qrCanvas");
+  qEl.innerHTML = "";
+  if (r.uri && typeof QRCode !== "undefined") {
+    new QRCode(qEl, { text: r.uri, width: 176, height: 176, colorDark: "#202124", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+  } else {
+    qEl.innerHTML = `<div class="sub" style="padding:18px;">QR ready when online</div>`;
+  }
+}
+
+function applySim(k) {
+  if (k === "cap") SIM = { bill: 120, splits: 3, price: 1.0, decimals: 6, reserve: 500000, feeBps: 100, maxFeeAtomic: 300000, top1: 12, chg24: 1.5, h7d: 1.2, isT22: true };
+  if (k === "thin") SIM = { bill: 120, splits: 3, price: 0.01, decimals: 6, reserve: 4000, feeBps: 0, maxFeeAtomic: 0, top1: 42, chg24: -28.0, h7d: -12.0, isT22: false };
+  if (k === "clean") SIM = { bill: 120, splits: 3, price: 1.0, decimals: 6, reserve: 50000000, feeBps: 0, maxFeeAtomic: 0, top1: 8, chg24: 0.05, h7d: 0.8, isT22: false };
+  document.getElementById("mainBox").innerHTML = "";
+  render();
+}
+
+function renderSimOut() {
+  const fakeTok = { symbol: "CUSTOM", mint: "11111111111111111111111111111111", is_native_sol: false, price_usd: SIM.price, reserve_usd: SIM.reserve, price_change_24h_pct: SIM.chg24, top1_holder_pct: SIM.top1, holders_7d_change_pct: SIM.h7d, rpc: { decimals: SIM.decimals, is_token_2022: SIM.isT22, transfer_fee_bps: SIM.feeBps, max_fee_atomic: SIM.maxFeeAtomic, onchain_paused: false, default_account_frozen: false } };
+  const r = evalPaymentJS(fakeTok, { bill: SIM.bill, currency: "USD", splits: SIM.splits, recipient: FORM.recipient, label: "SplitSafe Sim" });
+  document.getElementById("simOut").innerHTML = `<div class="grid">
+    <div class="card"><div class="k">Payer Sends (Gross)</div><div class="v">${r.payerUi} CUSTOM</div><div class="sub">Capped Token-2022 inverse</div></div>
+    <div class="card"><div class="k">Est. Transfer Fee</div><div class="v">${r.feeUi} CUSTOM</div><div class="sub">${SIM.feeBps} bps · Cap ${SIM.maxFeeAtomic} atomic</div></div>
+    <div class="card"><div class="k">Receiver Gets (Net)</div><div class="v">${r.recvUi} CUSTOM</div><div class="sub">Target: ${fmtMoney(r.perUsd)}</div></div>
+    <div class="card"><div class="k">Consumer Verdict</div><div class="v"><span class="badge ${r.verdict}">${LABELS[r.verdict]}</span></div></div>
+  </div><div>${r.reasons.map(c => `<span class="rpill">${c}</span>`).join("")}</div>`;
+}
+
+async function connectWallet() {
+  const prov = window.solflare || window.solana;
+  if (!prov) { alert("No Solflare/Phantom extension detected. Paste any Solana Base58 wallet address directly."); return; }
+  try {
+    await prov.connect();
+    FORM.recipient = prov.publicKey.toString();
+    document.getElementById("recIn").value = FORM.recipient;
+    renderSplitOut();
+  } catch (e) {}
+}
+
+function copyText(kind) {
+  const tok = SNAP.tokens.find(x => x.symbol === FORM.symbol) || SNAP.tokens[0];
+  const r = evalPaymentJS(tok, FORM);
+  const txt = kind === "uri" ? r.uri : `SplitSafe Bill Request: ${fmtMoney(r.perLocal, r.cur)} (${r.payerUi} ${tok.symbol}) -> ${r.uri}`;
+  navigator.clipboard.writeText(txt || "");
+  document.getElementById("copyStatus").textContent = kind === "uri" ? "Copied Solana Pay URI!" : "Copied shareable bill message!";
+}
+
+function exportReceipt() {
+  if (!SNAP) return;
+  const tok = SNAP.tokens.find(x => x.symbol === FORM.symbol) || SNAP.tokens[0];
+  const computed = evalPaymentJS(tok, FORM);
+  const blob = new Blob([JSON.stringify({ app: "SplitSafe v1.0", form: FORM, computed_payment: computed, snapshot: SNAP }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "splitsafe-payment-receipt.json"; a.click();
+}
+
+fetch("./snapshot.json").then(r => r.json()).then(d => {
+  SNAP = d;
+  document.getElementById("topBadge").textContent = `Solana Slot ${d.rpc_slot} · Epoch ${d.solana_epoch}`;
+  render();
+});
+</script>
+</body>
+</html>
